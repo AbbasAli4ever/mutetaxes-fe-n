@@ -4,7 +4,6 @@ const API_BASE = import.meta.env.VITE_API_URL ?? "http://localhost:3000";
 import { Input } from "../../../components/ui/input";
 import { Select, SelectOption } from "../../../components/ui/select";
 import { Button } from "../../../components/ui/button";
-import { Checkbox } from "../../../components/ui/checkbox";
 import { RadioGroup } from "../../../components/ui/radio-group";
 import { PhoneInput } from "../../../components/ui/phone-input";
 import { AddressInput } from "../../../components/ui/address-input";
@@ -14,6 +13,7 @@ import {
   useShareholders,
   useDirectors,
   PersonType,
+  ShareholderSelection,
 } from "../../../store/useCompanyStore";
 
 const nationalityOptions: SelectOption[] = [
@@ -46,7 +46,6 @@ const ALLOWED_MIME_TYPES = [
 ];
 
 export const Step4Directors: React.FC = () => {
-  // Use the store directly
   const {
     formData,
     stepErrors,
@@ -66,15 +65,9 @@ export const Step4Directors: React.FC = () => {
   const [expandedDirectors, setExpandedDirectors] = useState<string[]>([]);
   const [formMessage, setFormMessage] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const [nomineeDirectorService, setNomineeDirectorService] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState<Record<string, boolean>>({});
 
   const toggleDirectorExpanded = (id: string) => {
-    const director = directors.find((d) => d.id === id);
-    if (director && (director.isNominee || director.shareholderSelection === "nominee")) {
-      return;
-    }
-
     const otherFormOpen =
       expandedDirectors.length > 0 && expandedDirectors[0] !== id;
     if (otherFormOpen) {
@@ -88,6 +81,48 @@ export const Step4Directors: React.FC = () => {
     setExpandedDirectors([id]);
   };
 
+  const handleSelectionChange = (id: string, value: ShareholderSelection) => {
+    if (value === "nominee") {
+      updatePerson(id, {
+        shareholderSelection: "nominee",
+        isNominee: true,
+        type: "individual",
+        fullName: "Nominee Director",
+        companyName: "",
+        countryOfIncorporation: null,
+        registrationNumber: null,
+        nationality: "",
+        email: "",
+        phone: "",
+        residentialAddress: {
+          street: "",
+          city: "",
+          state: "",
+          postalCode: "",
+          country: "",
+        },
+        documents: {
+          passport: null,
+          selfie: null,
+          addressProof: null,
+          certificate_of_incorporation: null,
+          business_license: null,
+          others: null,
+        },
+      });
+      // Collapse the form if it was expanded
+      setExpandedDirectors((prev) => prev.filter((eid) => eid !== id));
+      setFormErrors({});
+      setFormMessage(null);
+    } else {
+      updatePerson(id, {
+        shareholderSelection: "own_name",
+        isNominee: false,
+        fullName: "",
+      });
+    }
+  };
+
   const addDirector = (shareholderId?: string) => {
     if (expandedDirectors.length > 0) {
       setFormMessage(
@@ -98,18 +133,15 @@ export const Step4Directors: React.FC = () => {
     setFormMessage(null);
     setFormErrors({});
 
-    // If adding from shareholder, just add director role
     if (shareholderId) {
       const shareholder = shareholders.find((s) => s.id === shareholderId);
       if (shareholder) {
         addDirectorRole(shareholderId);
-        // Close all forms when adding from shareholder (data is complete)
         setExpandedDirectors([]);
         return;
       }
     }
 
-    // Adding new director manually
     const newId = addNewDirector({
       fullName: "",
       nationality: "",
@@ -117,7 +149,6 @@ export const Step4Directors: React.FC = () => {
       phone: "",
     });
 
-    // Auto-expand the newly added director
     setExpandedDirectors([newId]);
   };
 
@@ -125,7 +156,6 @@ export const Step4Directors: React.FC = () => {
     const dir = directors.find((d) => d.id === id);
     if (!dir) return;
 
-    // Nominee directors are read-only and do not require detail validation.
     if (dir.isNominee || dir.shareholderSelection === "nominee") {
       setFormErrors({});
       setFormMessage(null);
@@ -136,7 +166,6 @@ export const Step4Directors: React.FC = () => {
     const errs: Record<string, string> = {};
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    // Corporate fields validation (when type is corporate)
     if (dir.type === "corporate") {
       if (!dir.companyName?.trim())
         errs.companyName = "Company name is required";
@@ -150,7 +179,6 @@ export const Step4Directors: React.FC = () => {
         errs.businessLicenseFile = "Business license is required";
     }
 
-    // Individual fields validation (always required)
     if (!dir.fullName?.trim()) errs.fullName = "Full name is required";
     if (!dir.nationality) errs.nationality = "Nationality is required";
     if (!dir.email?.trim()) errs.email = "Email is required";
@@ -185,11 +213,9 @@ export const Step4Directors: React.FC = () => {
     const director = directors.find((d) => d.id === id);
     if (!director) return;
 
-    // If director is also a shareholder, just remove director role
     if (director.roles.includes("shareholder")) {
       removeDirectorRole(id);
     } else {
-      // Otherwise remove the person entirely
       removePerson(id);
     }
 
@@ -335,9 +361,7 @@ export const Step4Directors: React.FC = () => {
               ) : (
                 <Button
                   type="button"
-                  onClick={() => {
-                    addDirector(shareholder.id);
-                  }}
+                  onClick={() => addDirector(shareholder.id)}
                   className="h-9 px-5 bg-black hover:bg-gray-800 text-white"
                 >
                   Add as Director
@@ -391,20 +415,22 @@ export const Step4Directors: React.FC = () => {
               const isExpanded = expandedDirectors.includes(director.id);
               const isNomineeDirector =
                 director.isNominee || director.shareholderSelection === "nominee";
+              // Directors added via Quick Add already have shareholder role — no selection toggle needed
+              const isFromShareholder = director.roles.includes("shareholder");
 
               return (
                 <div
                   key={director.id}
                   className="bg-white rounded-xl border-2 border-gray-200 hover:border-gray-300 transition-colors overflow-hidden"
                 >
-                  {/* Collapsed Header */}
+                  {/* Card Header */}
                   <div className="flex items-center justify-between p-4">
                     <h5 className="font-semibold text-[#212833]">
                       Director {index + 1}
-                      {director.fullName && `: ${director.fullName}`}
+                      {director.fullName ? `: ${director.fullName}` : ""}
                     </h5>
                     <div className="flex items-center gap-2">
-                      {!isExpanded && !isNomineeDirector && (
+                      {!isExpanded && !isFromShareholder && (
                         <Button
                           type="button"
                           variant="outline"
@@ -427,574 +453,336 @@ export const Step4Directors: React.FC = () => {
                     </div>
                   </div>
 
-                  {isNomineeDirector && (
-                    <div className="px-4 pb-4">
-                      <p className="text-xs text-gray-600 bg-[#f5f7fa] border border-gray-200 rounded-md px-3 py-2">
-                        Nominee director added. No additional details are required.
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Expanded Form */}
-                  {isExpanded && !isNomineeDirector && (
+                  {/* Expanded Form — only for manually added directors when expanded */}
+                  {isExpanded && !isFromShareholder && (
                     <div className="p-6 pt-2 space-y-4 border-t">
-                      {/* Director Type Selector */}
+                      {/* Nominee / Own Name Toggle */}
                       <div className="space-y-2">
                         <label className="block text-sm font-medium text-[#212833]">
-                          Director Type <span className="text-red-500">*</span>
+                          Director Selection <span className="text-red-500">*</span>
                         </label>
-                        <RadioGroup
-                          name={`director-type-${director.id}`}
-                          options={directorTypeOptions}
-                          value={director.type || "individual"}
-                          onChange={(value) =>
-                            updatePerson(director.id, {
-                              type: value as PersonType,
-                            })
-                          }
-                        />
-                      </div>
-
-                      {/* Corporate Fields (shown when type is corporate) */}
-                      {director.type === "corporate" && (
-                        <div className="space-y-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
-                          <h5 className="font-semibold text-[#212833] text-sm">
-                            Corporate Entity Details
-                          </h5>
-
-                          {/* Company Name */}
-                          <div className="space-y-2">
-                            <label className="block text-sm font-medium text-[#212833]">
-                              Company Name{" "}
-                              <span className="text-red-500">*</span>
-                            </label>
-                            <Input
-                              type="text"
-                              placeholder="Enter company name"
-                              value={director.companyName || ""}
-                              onChange={(e) =>
-                                updatePerson(director.id, {
-                                  companyName: e.target.value,
-                                })
-                              }
-                              className={`bg-white border-gray-300 h-11 ${formErrors.companyName || errors?.[`directors.${index}.companyName`] ? "border-red-500" : ""}`}
-                            />
-                            {(formErrors.companyName ||
-                              errors?.[`directors.${index}.companyName`]) && (
-                              <p className="text-xs text-red-500 mt-1">
-                                {formErrors.companyName ||
-                                  errors?.[`directors.${index}.companyName`]}
-                              </p>
-                            )}
-                          </div>
-
-                          {/* Country of Incorporation & Registration Number */}
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                              <label className="block text-sm font-medium text-[#212833]">
-                                Country of Incorporation{" "}
-                                <span className="text-red-500">*</span>
-                              </label>
-                              <Select
-                                options={countryOfIncorporationOptions}
-                                value={director.countryOfIncorporation || ""}
-                                onChange={(value) =>
-                                  updatePerson(director.id, {
-                                    countryOfIncorporation: value,
-                                  })
-                                }
-                                placeholder="Select country"
-                              />
-                              {(formErrors.countryOfIncorporation ||
-                                errors?.[
-                                  `directors.${index}.countryOfIncorporation`
-                                ]) && (
-                                <p className="text-xs text-red-500 mt-1">
-                                  {formErrors.countryOfIncorporation ||
-                                    errors?.[
-                                      `directors.${index}.countryOfIncorporation`
-                                    ]}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="space-y-2">
-                              <label className="block text-sm font-medium text-[#212833]">
-                                Registration Number{" "}
-                                <span className="text-red-500">*</span>
-                              </label>
-                              <Input
-                                type="text"
-                                placeholder="Enter registration number"
-                                value={director.registrationNumber || ""}
-                                onChange={(e) =>
-                                  updatePerson(director.id, {
-                                    registrationNumber: e.target.value,
-                                  })
-                                }
-                                className={`bg-white border-gray-300 h-11 ${formErrors.registrationNumber || errors?.[`directors.${index}.registrationNumber`] ? "border-red-500" : ""}`}
-                              />
-                              {(formErrors.registrationNumber ||
-                                errors?.[
-                                  `directors.${index}.registrationNumber`
-                                ]) && (
-                                <p className="text-xs text-red-500 mt-1">
-                                  {formErrors.registrationNumber ||
-                                    errors?.[
-                                      `directors.${index}.registrationNumber`
-                                    ]}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Corporate Document Uploads */}
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            <div className="space-y-2">
-                              <label className="block text-sm font-medium text-[#212833]">
-                                Certificate of Incorporation{" "}
-                                <span className="text-red-500">*</span>
-                              </label>
-                              <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
-                                <Upload className="w-5 h-5 text-gray-400" />
-                                <span
-                                  className="block w-full text-sm text-gray-600 text-center truncate"
-                                  title={
-                                    director.documents?.certificate_of_incorporation
-                                      ?.fileName
+                        <div className="p-1 rounded-full bg-gradient-to-r w-[300px] from-[#6896ff] to-[#004eff]">
+                          <div className="grid grid-cols-2 gap-1">
+                            {[
+                              { value: "own_name", label: "Own Name" },
+                              { value: "nominee", label: "Nominee" },
+                            ].map((option) => {
+                              const isActive =
+                                (director.shareholderSelection || "own_name") === option.value;
+                              return (
+                                <button
+                                  key={option.value}
+                                  type="button"
+                                  onClick={() =>
+                                    handleSelectionChange(
+                                      director.id,
+                                      option.value as ShareholderSelection,
+                                    )
                                   }
+                                  className={`h-11 rounded-full text-sm font-semibold transition-all duration-200 ${
+                                    isActive
+                                      ? "bg-white text-[#004eff] shadow-sm"
+                                      : "bg-transparent text-white hover:bg-white/15"
+                                  }`}
+                                  aria-pressed={isActive}
                                 >
-                                  {isUploading(director.id, "certificate_of_incorporation")
-                                    ? "Uploading..."
-                                    : director.documents?.certificate_of_incorporation
-                                      ? truncateFileName(
-                                          director.documents
-                                            .certificate_of_incorporation
-                                            .fileName,
-                                        )
-                                      : "Upload Certificate"}
-                                </span>
-                                <span className="text-xs text-gray-400">
-                                  PDF, JPG, PNG · Max 10 MB
-                                </span>
-                                <input
-                                  type="file"
-                                  accept=".pdf,.jpg,.jpeg,.png"
-                                  onChange={(e) => {
-                                    handleFileUpload(
-                                      director.id,
-                                      "certificate_of_incorporation",
-                                      e.target.files?.[0] || null,
-                                    );
-                                  }}
-                                  className="hidden"
-                                />
-                              </label>
-                              {(formErrors.certificateFile ||
-                                errors?.[
-                                  `directors.${index}.certificateFile`
-                                ]) && (
-                                <p className="text-xs text-red-500 mt-1">
-                                  {formErrors.certificateFile ||
-                                    errors?.[
-                                      `directors.${index}.certificateFile`
-                                    ]}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="space-y-2">
-                              <label className="block text-sm font-medium text-[#212833]">
-                                Business License{" "}
-                                <span className="text-red-500">*</span>
-                              </label>
-                              <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
-                                <Upload className="w-5 h-5 text-gray-400" />
-                                <span
-                                  className="block w-full text-sm text-gray-600 text-center truncate"
-                                  title={director.documents?.business_license?.fileName}
-                                >
-                                  {isUploading(director.id, "business_license")
-                                    ? "Uploading..."
-                                    : director.documents?.business_license
-                                      ? truncateFileName(
-                                          director.documents.business_license
-                                            .fileName,
-                                        )
-                                      : "Upload License"}
-                                </span>
-                                <span className="text-xs text-gray-400">
-                                  PDF, JPG, PNG · Max 10 MB
-                                </span>
-                                <input
-                                  type="file"
-                                  accept=".pdf,.jpg,.jpeg,.png"
-                                  onChange={(e) => {
-                                    handleFileUpload(
-                                      director.id,
-                                      "business_license",
-                                      e.target.files?.[0] || null,
-                                    );
-                                  }}
-                                  className="hidden"
-                                />
-                              </label>
-                              {(formErrors.businessLicenseFile ||
-                                errors?.[
-                                  `directors.${index}.businessLicenseFile`
-                                ]) && (
-                                <p className="text-xs text-red-500 mt-1">
-                                  {formErrors.businessLicenseFile ||
-                                    errors?.[
-                                      `directors.${index}.businessLicenseFile`
-                                    ]}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="space-y-2">
-                              <label className="block text-sm font-medium text-[#212833]">
-                                Other Documents
-                              </label>
-                              <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
-                                <Upload className="w-5 h-5 text-gray-400" />
-                                <span
-                                  className="block w-full text-sm text-gray-600 text-center truncate"
-                                  title={director.documents?.others?.fileName}
-                                >
-                                  {isUploading(director.id, "others")
-                                    ? "Uploading..."
-                                    : director.documents?.others
-                                      ? truncateFileName(
-                                          director.documents.others.fileName,
-                                        )
-                                      : "Upload Document"}
-                                </span>
-                                <span className="text-xs text-gray-400">
-                                  PDF, JPG, PNG · Max 10 MB
-                                </span>
-                                <input
-                                  type="file"
-                                  accept=".pdf,.jpg,.jpeg,.png"
-                                  onChange={(e) => {
-                                    handleFileUpload(
-                                      director.id,
-                                      "others",
-                                      e.target.files?.[0] || null,
-                                    );
-                                  }}
-                                  className="hidden"
-                                />
-                              </label>
-                            </div>
+                                  {option.label}
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
-                      )}
-
-                      {/* Full Name */}
-                      <div className="space-y-2">
-                        <label className="block text-sm font-medium text-[#212833]">
-                          Full Name <span className="text-red-500">*</span>
-                        </label>
-                        <Input
-                          type="text"
-                          placeholder="Enter full name"
-                          value={director.fullName || ""}
-                          onChange={(e) =>
-                            updatePerson(director.id, {
-                              fullName: e.target.value,
-                            })
-                          }
-                          className={`bg-[#f5f7fa] border-gray-300 h-11 ${formErrors.fullName || errors?.[`directors.${index}.fullName`] ? "border-red-500" : ""}`}
-                        />
-                        {(formErrors.fullName ||
-                          errors?.[`directors.${index}.fullName`]) && (
-                          <p className="text-xs text-red-500 mt-1">
-                            {formErrors.fullName ||
-                              errors?.[`directors.${index}.fullName`]}
+                        {isNomineeDirector && (
+                          <p className="text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-3 py-2">
+                            Nominee director selected. No additional details required.
                           </p>
                         )}
                       </div>
 
-                      {/* Nationality & Position */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                          <label className="block text-sm font-medium text-[#212833]">
-                            Nationality <span className="text-red-500">*</span>
-                          </label>
-                          <Select
-                            options={nationalityOptions}
-                            value={director.nationality || ""}
-                            onChange={(value) =>
-                              updatePerson(director.id, { nationality: value })
-                            }
-                            placeholder="Select nationality"
-                          />
-                          {(formErrors.nationality ||
-                            errors?.[`directors.${index}.nationality`]) && (
-                            <p className="text-xs text-red-500 mt-1">
-                              {formErrors.nationality ||
-                                errors?.[`directors.${index}.nationality`]}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="space-y-2">
-                          <label className="block text-sm font-medium text-[#212833]">
-                            Position
-                          </label>
-                          <Input
-                            type="text"
-                            placeholder="Director"
-                            value="Director"
-                            disabled
-                            className="bg-[#f5f7fa] border-gray-300 h-11"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Email & Phone */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                          <label className="block text-sm font-medium text-[#212833]">
-                            Email <span className="text-red-500">*</span>
-                          </label>
-                          <Input
-                            type="email"
-                            placeholder="email@example.com"
-                            value={director.email || ""}
-                            onChange={(e) =>
-                              updatePerson(director.id, {
-                                email: e.target.value,
-                              })
-                            }
-                            className={`bg-[#f5f7fa] border-gray-300 h-11 ${formErrors.email || errors?.[`directors.${index}.email`] ? "border-red-500" : ""}`}
-                          />
-                          {(formErrors.email ||
-                            errors?.[`directors.${index}.email`]) && (
-                            <p className="text-xs text-red-500 mt-1">
-                              {formErrors.email ||
-                                errors?.[`directors.${index}.email`]}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="space-y-2">
-                          <label className="block text-sm font-medium text-[#212833]">
-                            Phone <span className="text-red-500">*</span>
-                          </label>
-                          <PhoneInput
-                            value={director.phone || ""}
-                            onChange={(value) =>
-                              updatePerson(director.id, { phone: value })
-                            }
-                            defaultCountryCode={defaultCountryCode}
-                            placeholder="Enter phone number"
-                            error={
-                              !!(
-                                formErrors.phone ||
-                                errors?.[`directors.${index}.phone`]
-                              )
-                            }
-                          />
-                          {(formErrors.phone ||
-                            errors?.[`directors.${index}.phone`]) && (
-                            <p className="text-xs text-red-500 mt-1">
-                              {formErrors.phone ||
-                                errors?.[`directors.${index}.phone`]}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Residential Address */}
-                      <div>
-                        <h5 className="text-sm font-medium text-[#212833] mb-4">
-                          Residential Address{" "}
-                          <span className="text-red-500">*</span>
-                        </h5>
-                        <AddressInput
-                          value={
-                            director.residentialAddress || {
-                              street: "",
-                              city: "",
-                              state: "",
-                              postalCode: "",
-                              country: "",
-                            }
-                          }
-                          onChange={(address) =>
-                            updatePerson(director.id, {
-                              residentialAddress: address,
-                            })
-                          }
-                          defaultCountry={defaultCountryCode}
-                          errors={{
-                            street:
-                              formErrors.residentialAddress ||
-                              errors?.[`directors.${index}.residentialAddress`],
-                            city: errors?.[
-                              `directors.${index}.residentialAddress.city`
-                            ],
-                            postalCode:
-                              errors?.[
-                                `directors.${index}.residentialAddress.postalCode`
-                              ],
-                            country:
-                              errors?.[
-                                `directors.${index}.residentialAddress.country`
-                              ],
-                          }}
-                        />
-                      </div>
-
-                      {/* File Uploads */}
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div className="space-y-2">
-                          <label className="block text-sm font-medium text-[#212833]">
-                            Passport/ID Upload{" "}
-                            <span className="text-red-500">*</span>
-                          </label>
-                          <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
-                            <Upload className="w-5 h-5 text-gray-400" />
-                            <span
-                              className="block w-full text-sm text-gray-600 text-center truncate"
-                              title={director.documents?.passport?.fileName}
-                            >
-                              {isUploading(director.id, "passport")
-                                ? "Uploading..."
-                                : director.documents?.passport
-                                  ? truncateFileName(
-                                      director.documents.passport.fileName,
-                                    )
-                                  : "Upload Passport"}
-                            </span>
-                            <span className="text-xs text-gray-400">
-                              PDF, JPG, PNG · Max 10 MB
-                            </span>
-                            <input
-                              type="file"
-                              accept=".pdf,.jpg,.jpeg,.png"
-                              onChange={(e) => {
-                                handleFileUpload(
-                                  director.id,
-                                  "passport",
-                                  e.target.files?.[0] || null,
-                                );
-                              }}
-                              className="hidden"
+                      {/* Director details — hidden when nominee selected */}
+                      {!isNomineeDirector && (
+                        <>
+                          <div className="space-y-2">
+                            <label className="block text-sm font-medium text-[#212833]">
+                              Director Type <span className="text-red-500">*</span>
+                            </label>
+                            <RadioGroup
+                              name={`director-type-${director.id}`}
+                              options={directorTypeOptions}
+                              value={director.type || "individual"}
+                              onChange={(value) =>
+                                updatePerson(director.id, { type: value as PersonType })
+                              }
                             />
-                          </label>
-                          {(formErrors.passportFile ||
-                            errors?.[`directors.${index}.passportFile`]) && (
-                            <p className="text-xs text-red-500 mt-1">
-                              {formErrors.passportFile ||
-                                errors?.[`directors.${index}.passportFile`]}
-                            </p>
-                          )}
-                        </div>
+                          </div>
 
-                        <div className="space-y-2">
-                          <label className="block text-sm font-medium text-[#212833]">
-                            Passport Holding Selfie{" "}
-                            <span className="text-red-500">*</span>
-                          </label>
-                          <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
-                            <Upload className="w-5 h-5 text-gray-400" />
-                            <span
-                              className="block w-full text-sm text-gray-600 text-center truncate"
-                              title={director.documents?.selfie?.fileName}
-                            >
-                              {isUploading(director.id, "selfie")
-                                ? "Uploading..."
-                                : director.documents?.selfie
-                                  ? truncateFileName(
-                                      director.documents.selfie.fileName,
-                                    )
-                                  : "Upload Selfie"}
-                            </span>
-                            <span className="text-xs text-gray-400">
-                              JPG, PNG · Max 10 MB
-                            </span>
-                            <input
-                              type="file"
-                              accept=".jpg,.jpeg,.png"
-                              onChange={(e) => {
-                                handleFileUpload(
-                                  director.id,
-                                  "selfie",
-                                  e.target.files?.[0] || null,
-                                );
-                              }}
-                              className="hidden"
+                          {/* Corporate Fields */}
+                          {director.type === "corporate" && (
+                            <div className="space-y-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
+                              <h5 className="font-semibold text-[#212833] text-sm">
+                                Corporate Entity Details
+                              </h5>
+                              <div className="space-y-2">
+                                <label className="block text-sm font-medium text-[#212833]">
+                                  Company Name <span className="text-red-500">*</span>
+                                </label>
+                                <Input
+                                  type="text"
+                                  placeholder="Enter company name"
+                                  value={director.companyName || ""}
+                                  onChange={(e) =>
+                                    updatePerson(director.id, { companyName: e.target.value })
+                                  }
+                                  className={`bg-white border-gray-300 h-11 ${formErrors.companyName || errors?.[`directors.${index}.companyName`] ? "border-red-500" : ""}`}
+                                />
+                                {(formErrors.companyName || errors?.[`directors.${index}.companyName`]) && (
+                                  <p className="text-xs text-red-500 mt-1">
+                                    {formErrors.companyName || errors?.[`directors.${index}.companyName`]}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                  <label className="block text-sm font-medium text-[#212833]">
+                                    Country of Incorporation <span className="text-red-500">*</span>
+                                  </label>
+                                  <Select
+                                    options={countryOfIncorporationOptions}
+                                    value={director.countryOfIncorporation || ""}
+                                    onChange={(value) =>
+                                      updatePerson(director.id, { countryOfIncorporation: value })
+                                    }
+                                    placeholder="Select country"
+                                  />
+                                  {(formErrors.countryOfIncorporation || errors?.[`directors.${index}.countryOfIncorporation`]) && (
+                                    <p className="text-xs text-red-500 mt-1">
+                                      {formErrors.countryOfIncorporation || errors?.[`directors.${index}.countryOfIncorporation`]}
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="space-y-2">
+                                  <label className="block text-sm font-medium text-[#212833]">
+                                    Registration Number <span className="text-red-500">*</span>
+                                  </label>
+                                  <Input
+                                    type="text"
+                                    placeholder="Enter registration number"
+                                    value={director.registrationNumber || ""}
+                                    onChange={(e) =>
+                                      updatePerson(director.id, { registrationNumber: e.target.value })
+                                    }
+                                    className={`bg-white border-gray-300 h-11 ${formErrors.registrationNumber || errors?.[`directors.${index}.registrationNumber`] ? "border-red-500" : ""}`}
+                                  />
+                                  {(formErrors.registrationNumber || errors?.[`directors.${index}.registrationNumber`]) && (
+                                    <p className="text-xs text-red-500 mt-1">
+                                      {formErrors.registrationNumber || errors?.[`directors.${index}.registrationNumber`]}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div className="space-y-2">
+                                  <label className="block text-sm font-medium text-[#212833]">
+                                    Certificate of Incorporation <span className="text-red-500">*</span>
+                                  </label>
+                                  <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
+                                    <Upload className="w-5 h-5 text-gray-400" />
+                                    <span className="block w-full text-sm text-gray-600 text-center truncate" title={director.documents?.certificate_of_incorporation?.fileName}>
+                                      {isUploading(director.id, "certificate_of_incorporation") ? "Uploading..." : director.documents?.certificate_of_incorporation ? truncateFileName(director.documents.certificate_of_incorporation.fileName) : "Upload Certificate"}
+                                    </span>
+                                    <span className="text-xs text-gray-400">PDF, JPG, PNG · Max 10 MB</span>
+                                    <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => handleFileUpload(director.id, "certificate_of_incorporation", e.target.files?.[0] || null)} className="hidden" />
+                                  </label>
+                                  {(formErrors.certificateFile || errors?.[`directors.${index}.certificateFile`]) && (
+                                    <p className="text-xs text-red-500 mt-1">{formErrors.certificateFile || errors?.[`directors.${index}.certificateFile`]}</p>
+                                  )}
+                                </div>
+                                <div className="space-y-2">
+                                  <label className="block text-sm font-medium text-[#212833]">
+                                    Business License <span className="text-red-500">*</span>
+                                  </label>
+                                  <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
+                                    <Upload className="w-5 h-5 text-gray-400" />
+                                    <span className="block w-full text-sm text-gray-600 text-center truncate" title={director.documents?.business_license?.fileName}>
+                                      {isUploading(director.id, "business_license") ? "Uploading..." : director.documents?.business_license ? truncateFileName(director.documents.business_license.fileName) : "Upload License"}
+                                    </span>
+                                    <span className="text-xs text-gray-400">PDF, JPG, PNG · Max 10 MB</span>
+                                    <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => handleFileUpload(director.id, "business_license", e.target.files?.[0] || null)} className="hidden" />
+                                  </label>
+                                  {(formErrors.businessLicenseFile || errors?.[`directors.${index}.businessLicenseFile`]) && (
+                                    <p className="text-xs text-red-500 mt-1">{formErrors.businessLicenseFile || errors?.[`directors.${index}.businessLicenseFile`]}</p>
+                                  )}
+                                </div>
+                                <div className="space-y-2">
+                                  <label className="block text-sm font-medium text-[#212833]">Other Documents</label>
+                                  <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
+                                    <Upload className="w-5 h-5 text-gray-400" />
+                                    <span className="block w-full text-sm text-gray-600 text-center truncate" title={director.documents?.others?.fileName}>
+                                      {isUploading(director.id, "others") ? "Uploading..." : director.documents?.others ? truncateFileName(director.documents.others.fileName) : "Upload Document"}
+                                    </span>
+                                    <span className="text-xs text-gray-400">PDF, JPG, PNG · Max 10 MB</span>
+                                    <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => handleFileUpload(director.id, "others", e.target.files?.[0] || null)} className="hidden" />
+                                  </label>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Full Name */}
+                          <div className="space-y-2">
+                            <label className="block text-sm font-medium text-[#212833]">
+                              Full Name <span className="text-red-500">*</span>
+                            </label>
+                            <Input
+                              type="text"
+                              placeholder="Enter full name"
+                              value={director.fullName || ""}
+                              onChange={(e) => updatePerson(director.id, { fullName: e.target.value })}
+                              className={`bg-[#f5f7fa] border-gray-300 h-11 ${formErrors.fullName || errors?.[`directors.${index}.fullName`] ? "border-red-500" : ""}`}
                             />
-                          </label>
-                          {(formErrors.selfieFile ||
-                            errors?.[`directors.${index}.selfieFile`]) && (
-                            <p className="text-xs text-red-500 mt-1">
-                              {formErrors.selfieFile ||
-                                errors?.[`directors.${index}.selfieFile`]}
-                            </p>
-                          )}
-                        </div>
+                            {(formErrors.fullName || errors?.[`directors.${index}.fullName`]) && (
+                              <p className="text-xs text-red-500 mt-1">{formErrors.fullName || errors?.[`directors.${index}.fullName`]}</p>
+                            )}
+                          </div>
 
-                        <div className="space-y-2">
-                          <label className="block text-sm font-medium text-[#212833]">
-                            Proof of Address Upload{" "}
-                            <span className="text-red-500">*</span>
-                          </label>
-                          <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
-                            <Upload className="w-5 h-5 text-gray-400" />
-                            <span
-                              className="block w-full text-sm text-gray-600 text-center truncate"
-                              title={director.documents?.addressProof?.fileName}
-                            >
-                              {isUploading(director.id, "addressProof")
-                                ? "Uploading..."
-                                : director.documents?.addressProof
-                                  ? truncateFileName(
-                                      director.documents.addressProof.fileName,
-                                    )
-                                  : "Upload Document"}
-                            </span>
-                            <span className="text-xs text-gray-400">
-                              PDF, JPG, PNG · Max 10 MB
-                            </span>
-                            <input
-                              type="file"
-                              accept=".pdf,.jpg,.jpeg,.png"
-                              onChange={(e) => {
-                                handleFileUpload(
-                                  director.id,
-                                  "addressProof",
-                                  e.target.files?.[0] || null,
-                                );
+                          {/* Nationality & Position */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                              <label className="block text-sm font-medium text-[#212833]">
+                                Nationality <span className="text-red-500">*</span>
+                              </label>
+                              <Select
+                                options={nationalityOptions}
+                                value={director.nationality || ""}
+                                onChange={(value) => updatePerson(director.id, { nationality: value })}
+                                placeholder="Select nationality"
+                              />
+                              {(formErrors.nationality || errors?.[`directors.${index}.nationality`]) && (
+                                <p className="text-xs text-red-500 mt-1">{formErrors.nationality || errors?.[`directors.${index}.nationality`]}</p>
+                              )}
+                            </div>
+                            <div className="space-y-2">
+                              <label className="block text-sm font-medium text-[#212833]">Position</label>
+                              <Input type="text" value="Director" disabled className="bg-[#f5f7fa] border-gray-300 h-11" />
+                            </div>
+                          </div>
+
+                          {/* Email & Phone */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                              <label className="block text-sm font-medium text-[#212833]">
+                                Email <span className="text-red-500">*</span>
+                              </label>
+                              <Input
+                                type="email"
+                                placeholder="email@example.com"
+                                value={director.email || ""}
+                                onChange={(e) => updatePerson(director.id, { email: e.target.value })}
+                                className={`bg-[#f5f7fa] border-gray-300 h-11 ${formErrors.email || errors?.[`directors.${index}.email`] ? "border-red-500" : ""}`}
+                              />
+                              {(formErrors.email || errors?.[`directors.${index}.email`]) && (
+                                <p className="text-xs text-red-500 mt-1">{formErrors.email || errors?.[`directors.${index}.email`]}</p>
+                              )}
+                            </div>
+                            <div className="space-y-2">
+                              <label className="block text-sm font-medium text-[#212833]">
+                                Phone <span className="text-red-500">*</span>
+                              </label>
+                              <PhoneInput
+                                value={director.phone || ""}
+                                onChange={(value) => updatePerson(director.id, { phone: value })}
+                                defaultCountryCode={defaultCountryCode}
+                                placeholder="Enter phone number"
+                                error={!!(formErrors.phone || errors?.[`directors.${index}.phone`])}
+                              />
+                              {(formErrors.phone || errors?.[`directors.${index}.phone`]) && (
+                                <p className="text-xs text-red-500 mt-1">{formErrors.phone || errors?.[`directors.${index}.phone`]}</p>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Residential Address */}
+                          <div>
+                            <h5 className="text-sm font-medium text-[#212833] mb-4">
+                              Residential Address <span className="text-red-500">*</span>
+                            </h5>
+                            <AddressInput
+                              value={director.residentialAddress || { street: "", city: "", state: "", postalCode: "", country: "" }}
+                              onChange={(address) => updatePerson(director.id, { residentialAddress: address })}
+                              defaultCountry={defaultCountryCode}
+                              errors={{
+                                street: formErrors.residentialAddress || errors?.[`directors.${index}.residentialAddress`],
+                                city: errors?.[`directors.${index}.residentialAddress.city`],
+                                postalCode: errors?.[`directors.${index}.residentialAddress.postalCode`],
+                                country: errors?.[`directors.${index}.residentialAddress.country`],
                               }}
-                              className="hidden"
                             />
-                          </label>
-                          {(formErrors.addressProofFile ||
-                            errors?.[
-                              `directors.${index}.addressProofFile`
-                            ]) && (
-                            <p className="text-xs text-red-500 mt-1">
-                              {formErrors.addressProofFile ||
-                                errors?.[`directors.${index}.addressProofFile`]}
-                            </p>
-                          )}
-                        </div>
-                      </div>
+                          </div>
 
-                      {/* Save Button */}
-                      <div className="flex justify-end pt-4">
-                        <Button
-                          type="button"
-                          onClick={() => saveDirector(director.id)}
-                          className="h-10 px-8 bg-[#004eff] hover:bg-[#0040cc] text-white"
-                        >
-                          Save Director
-                        </Button>
-                      </div>
+                          {/* File Uploads */}
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div className="space-y-2">
+                              <label className="block text-sm font-medium text-[#212833]">
+                                Passport/ID Upload <span className="text-red-500">*</span>
+                              </label>
+                              <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
+                                <Upload className="w-5 h-5 text-gray-400" />
+                                <span className="block w-full text-sm text-gray-600 text-center truncate" title={director.documents?.passport?.fileName}>
+                                  {isUploading(director.id, "passport") ? "Uploading..." : director.documents?.passport ? truncateFileName(director.documents.passport.fileName) : "Upload Passport"}
+                                </span>
+                                <span className="text-xs text-gray-400">PDF, JPG, PNG · Max 10 MB</span>
+                                <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => handleFileUpload(director.id, "passport", e.target.files?.[0] || null)} className="hidden" />
+                              </label>
+                              {(formErrors.passportFile || errors?.[`directors.${index}.passportFile`]) && (
+                                <p className="text-xs text-red-500 mt-1">{formErrors.passportFile || errors?.[`directors.${index}.passportFile`]}</p>
+                              )}
+                            </div>
+                            <div className="space-y-2">
+                              <label className="block text-sm font-medium text-[#212833]">
+                                Passport Holding Selfie <span className="text-red-500">*</span>
+                              </label>
+                              <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
+                                <Upload className="w-5 h-5 text-gray-400" />
+                                <span className="block w-full text-sm text-gray-600 text-center truncate" title={director.documents?.selfie?.fileName}>
+                                  {isUploading(director.id, "selfie") ? "Uploading..." : director.documents?.selfie ? truncateFileName(director.documents.selfie.fileName) : "Upload Selfie"}
+                                </span>
+                                <span className="text-xs text-gray-400">JPG, PNG · Max 10 MB</span>
+                                <input type="file" accept=".jpg,.jpeg,.png" onChange={(e) => handleFileUpload(director.id, "selfie", e.target.files?.[0] || null)} className="hidden" />
+                              </label>
+                              {(formErrors.selfieFile || errors?.[`directors.${index}.selfieFile`]) && (
+                                <p className="text-xs text-red-500 mt-1">{formErrors.selfieFile || errors?.[`directors.${index}.selfieFile`]}</p>
+                              )}
+                            </div>
+                            <div className="space-y-2">
+                              <label className="block text-sm font-medium text-[#212833]">
+                                Proof of Address Upload <span className="text-red-500">*</span>
+                              </label>
+                              <label className="flex flex-col items-center justify-center gap-2 py-4 px-4 border-2 border-dashed border-gray-300 rounded-lg bg-white hover:border-[#004eff] hover:bg-blue-50/30 cursor-pointer transition-colors">
+                                <Upload className="w-5 h-5 text-gray-400" />
+                                <span className="block w-full text-sm text-gray-600 text-center truncate" title={director.documents?.addressProof?.fileName}>
+                                  {isUploading(director.id, "addressProof") ? "Uploading..." : director.documents?.addressProof ? truncateFileName(director.documents.addressProof.fileName) : "Upload Document"}
+                                </span>
+                                <span className="text-xs text-gray-400">PDF, JPG, PNG · Max 10 MB</span>
+                                <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => handleFileUpload(director.id, "addressProof", e.target.files?.[0] || null)} className="hidden" />
+                              </label>
+                              {(formErrors.addressProofFile || errors?.[`directors.${index}.addressProofFile`]) && (
+                                <p className="text-xs text-red-500 mt-1">{formErrors.addressProofFile || errors?.[`directors.${index}.addressProofFile`]}</p>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Save Button */}
+                          <div className="flex justify-end pt-4">
+                            <Button
+                              type="button"
+                              onClick={() => saveDirector(director.id)}
+                              className="h-10 px-8 bg-[#004eff] hover:bg-[#0040cc] text-white"
+                            >
+                              Save Director
+                            </Button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1002,19 +790,6 @@ export const Step4Directors: React.FC = () => {
             })}
           </div>
         )}
-      </div>
-
-      {/* Nominee Director Service */}
-      <div className="p-5 bg-[#f9fafb] rounded-xl border border-gray-200">
-        <Checkbox
-          checked={nomineeDirectorService}
-          onCheckedChange={(checked) => setNomineeDirectorService(checked)}
-          label="Add Nominee Director Service"
-        />
-        <p className="text-sm text-gray-600 mt-2 ml-8">
-          Our nominee director service provides professional representation for
-          your company
-        </p>
       </div>
     </div>
   );

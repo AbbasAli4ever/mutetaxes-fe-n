@@ -34,6 +34,13 @@ export const Step5Services: React.FC = () => {
   const errors = stepErrors;
   const selectedProviderIds = services.banking.providers;
   const preferredProvider = services.banking.preferredProvider;
+
+  const hasNomineeShareholder = formData.persons.some(
+    (p) => p.roles.includes("shareholder") && (p.isNominee || p.shareholderSelection === "nominee"),
+  );
+  const hasNomineeDirector = formData.persons.some(
+    (p) => p.roles.includes("director") && (p.isNominee || p.shareholderSelection === "nominee"),
+  );
   const preferredEligibleProviderIds = selectedProviderIds;
 
   const selectedBankingProviders = selectedProviderIds
@@ -72,6 +79,30 @@ export const Step5Services: React.FC = () => {
       updateBanking({ preferredProvider: "" });
     }
   }, [preferredEligibleProviderIds, preferredProvider, updateBanking]);
+
+  // Auto-add nominee services when nominees are present; auto-remove when they're not
+  useEffect(() => {
+    let updated = [...services.additionalServices];
+    let changed = false;
+
+    if (hasNomineeShareholder && !updated.includes("nominee_shareholder_service")) {
+      updated.push("nominee_shareholder_service");
+      changed = true;
+    } else if (!hasNomineeShareholder && updated.includes("nominee_shareholder_service")) {
+      updated = updated.filter((s) => s !== "nominee_shareholder_service");
+      changed = true;
+    }
+
+    if (hasNomineeDirector && !updated.includes("nominee_director_service")) {
+      updated.push("nominee_director_service");
+      changed = true;
+    } else if (!hasNomineeDirector && updated.includes("nominee_director_service")) {
+      updated = updated.filter((s) => s !== "nominee_director_service");
+      changed = true;
+    }
+
+    if (changed) updateServices({ additionalServices: updated });
+  }, [hasNomineeShareholder, hasNomineeDirector]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleBankingChange = (id: string, checked: boolean) => {
     let updated = checked
@@ -185,16 +216,30 @@ export const Step5Services: React.FC = () => {
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
-          {additionalServiceOptions.map((option) => (
-            <Checkbox
-              key={option.id}
-              checked={services.additionalServices.includes(option.id)}
-              onCheckedChange={(checked) =>
-                handleAdditionalServiceChange(option.id, checked)
-              }
-              label={option.label}
-            />
-          ))}
+          {additionalServiceOptions.map((option) => {
+            const isNomineeLocked =
+              (option.id === "nominee_shareholder_service" && hasNomineeShareholder) ||
+              (option.id === "nominee_director_service" && hasNomineeDirector);
+
+            return (
+              <div key={option.id} className="flex flex-col gap-0.5">
+                <Checkbox
+                  checked={services.additionalServices.includes(option.id)}
+                  onCheckedChange={(checked) => {
+                    if (isNomineeLocked) return;
+                    handleAdditionalServiceChange(option.id, checked);
+                  }}
+                  label={option.label}
+                  disabled={isNomineeLocked}
+                />
+                {isNomineeLocked && (
+                  <p className="text-xs text-blue-600 ml-6">
+                    Auto-selected based on your nominee selection
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
