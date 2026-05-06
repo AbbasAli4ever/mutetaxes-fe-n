@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mkdir -p /Users/swiftninedev/Desktop/NewProjects/CompanyFormation/src/screens/CompanyFormation/steps)",
+      "Bash(mkdir -p /Users/swiftninedev/Desktop/NewProjects/CompanyFormation/src/components/ui)",
+      "Bash(mkdir -p /Users/swiftninedev/Desktop/NewProjects/CompanyFormation/src/store)",
+      "Bash(mkdir -p /Users/swiftninedev/Desktop/NewProjects/CompanyFormation/src/lib)"
+    ],
+    "additionalDirectories": [
+      "/Users/swiftninedev/Desktop/NewProjects/MuteTaxesNew/mutetaxes-fe/src/screens/CompanyFormation",
+      "/Users/swiftninedev/Desktop/NewProjects/CompanyFormation"
+    ]
+  }
+}
